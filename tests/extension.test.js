@@ -197,6 +197,50 @@ test('exact-domain and keyword cleanup preserve unrelated and private tabs', asy
   assert.deepEqual(runtime.state.tabs.map(tab => tab.id), [4]);
 });
 
+test('domain suggestions and cleanup normalize www, case and ports without merging subdomains', async () => {
+  const runtime = extension({ tabs: [
+    { id: 1, url: 'https://WWW.Example.COM:8443/docs' },
+    { id: 2, url: 'http://example.com/' },
+    { id: 3, url: 'https://Blog.Example.com/' },
+    { id: 4, url: 'https://notexample.com/' },
+    { id: 5, url: 'https://example.com.other.test/?site=example.com' },
+  ] });
+  const { suggestions } = await runtime.send({ type: 'pc:getSuggestions' });
+  const counts = Object.fromEntries(suggestions.map(item => [item.domain, item.openCount]));
+  assert.deepEqual(counts, {
+    'example.com': 2, 'blog.example.com': 1, 'notexample.com': 1, 'example.com.other.test': 1,
+  });
+  await runtime.send({ type: 'pc:closeByDomain', query: ' WWW.EXAMPLE.com ' });
+  assert.deepEqual(runtime.state.removed, [1, 2]);
+  await runtime.send({ type: 'pc:closeByKeyword', query: 'Blog.Example.COM' });
+  assert.deepEqual(runtime.state.removed, [1, 2, 3]);
+});
+
+test('domain matching skips malformed URLs and URLs without a hostname', async () => {
+  const runtime = extension({ tabs: [
+    { id: 1, url: 'not a URL example.com' },
+    { id: 2, url: 'about:blank' },
+    { id: 3, url: 'file:///tmp/example.com' },
+    { id: 4, url: 'data:text/plain,example.com' },
+    { id: 5, url: 'https://example.com/' },
+  ] });
+  const { suggestions } = await runtime.send({ type: 'pc:getSuggestions' });
+  assert.deepEqual(suggestions.map(item => item.domain), ['example.com']);
+  await runtime.send({ type: 'pc:closeByKeyword', query: 'example.com' });
+  assert.deepEqual(runtime.state.removed, [5]);
+});
+
+test('keyword cleanup treats punctuation literally in titles and paths regardless of case', async () => {
+  const runtime = extension({ tabs: [
+    { id: 1, url: 'https://docs.test/', title: 'Learn C++' },
+    { id: 2, url: 'https://forum.test/c++/help' },
+    { id: 3, url: 'https://docs.test/c', title: 'Learn C' },
+    { id: 4, url: 'https://other.test/', title: 'Learn C++', incognito: true },
+  ] });
+  await runtime.send({ type: 'pc:closeByKeyword', query: ' c++ ' });
+  assert.deepEqual(runtime.state.removed, [1, 2]);
+});
+
 test('site actions match single-label hosts exactly instead of treating them as keywords', async () => {
   const runtime = extension({ tabs: [
     { id: 1, url: 'http://localhost:3000/app' },
