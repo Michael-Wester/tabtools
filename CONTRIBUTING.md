@@ -107,6 +107,12 @@ static-page generation command.
 
 ### Automated regression checks
 
+Run `node --test tests/extension.test.js` for the extension logic alone, including
+domain normalization, suggestions and keyword matching. It uses Node's built-in
+test runner and browser API fixtures, so no package install or browser is needed.
+
+For the full suite:
+
 ```sh
 npm ci
 npm test
